@@ -1,0 +1,66 @@
+    @Test
+    fun verify_p1_weather_streak_quality_and_accessibility_migration() {
+        // 1. Daily login streak rules (250 -> 500 cap, 20h gap, 48h expiry reset)
+        val t0 = 1_700_000_000_000L
+        assertTrue(com.example.data.DailyStreakCalculator.canClaim(0L, t0))
+        assertEquals(1, com.example.data.DailyStreakCalculator.nextStreak(0, 0L, t0))
+        assertEquals(250, com.example.data.DailyStreakCalculator.goldRewardForStreak(1))
+        assertEquals(300, com.example.data.DailyStreakCalculator.goldRewardForStreak(2))
+        assertEquals(500, com.example.data.DailyStreakCalculator.goldRewardForStreak(6))
+        assertEquals(500, com.example.data.DailyStreakCalculator.goldRewardForStreak(9))
+
+        val lessThan20h = t0 + 19L * 60L * 60L * 1000L
+        assertTrue(!com.example.data.DailyStreakCalculator.canClaim(t0, lessThan20h))
+        val validNextDay = t0 + 24L * 60L * 60L * 1000L
+        assertTrue(com.example.data.DailyStreakCalculator.canClaim(t0, validNextDay))
+        assertEquals(4, com.example.data.DailyStreakCalculator.nextStreak(3, t0, validNextDay))
+        val expiredDay = t0 + 49L * 60L * 60L * 1000L
+        assertEquals(1, com.example.data.DailyStreakCalculator.nextStreak(5, t0, expiredDay))
+
+        // 2. Tecno Spark Go 2024 particle caps & tier downgrade
+        assertEquals(0, GraphicsQuality.VERY_LOW.maxRainParticles())
+        assertEquals(0, GraphicsQuality.LOW.maxRainParticles())
+        assertEquals(4000, GraphicsQuality.MEDIUM.maxRainParticles())
+        assertEquals(15000, GraphicsQuality.HIGH.maxRainParticles())
+        assertEquals(15000, GraphicsQuality.ULTRA.maxRainParticles())
+        assertEquals(GraphicsQuality.HIGH, GraphicsQuality.ULTRA.downgradeOneTier())
+        assertEquals(GraphicsQuality.MEDIUM, GraphicsQuality.HIGH.downgradeOneTier())
+        assertEquals(GraphicsQuality.LOW, GraphicsQuality.MEDIUM.downgradeOneTier())
+        assertEquals(GraphicsQuality.VERY_LOW, GraphicsQuality.LOW.downgradeOneTier())
+        assertEquals(GraphicsQuality.VERY_LOW, GraphicsQuality.VERY_LOW.downgradeOneTier())
+
+        // 3. Smooth 4.0s WeatherTransitionState (no instant snap)
+        val weather = com.example.engine3d.WeatherTransitionState()
+        weather.step(WeatherPreset.FOG, 1.0f)
+        assertTrue("Fog must transition gradually, not snap in 1s", weather.fogMult > 1.0f && weather.fogMult < 2.0f)
+        repeat(4) { weather.step(WeatherPreset.FOG, 1.0f) }
+        assertEquals(2.0f, weather.fogMult, 0.01f)
+        assertEquals(0.0f, weather.rainWeight, 0.01f)
+
+        weather.step(WeatherPreset.STORM, 1.0f)
+        assertTrue(weather.rainWeight > 0.1f && weather.rainWeight < 0.9f)
+        repeat(5) { weather.step(WeatherPreset.STORM, 1.0f) }
+        assertEquals(4.0f, weather.fogMult, 0.01f)
+        assertEquals(1.0f, weather.rainWeight, 0.01f)
+        assertEquals(1.0f, weather.wetness, 0.01f)
+
+        // 4. Schema v1 -> v2 accessibility & audio defaults
+        val legacySettingsDto = com.example.data.GameSettingsDto(
+            schemaVersion = 1,
+            accessibility = com.example.data.AccessibilityDto(uiScale = 2.0f, reduceMotion = true, colorblindMode = "DEUTERANOPIA")
+        )
+        val domainSettings = legacySettingsDto.toDomain()
+        assertEquals(1.35f, domainSettings.accessibility.uiScale, 0.001f)
+        assertTrue(domainSettings.accessibility.reduceMotion)
+        assertEquals(ColorblindMode.DEUTERANOPIA, domainSettings.accessibility.colorblindMode)
+        assertTrue(GameSettings().audio.muteAmbient)
+
+        // 5. Music autoplay gate starts locked until user gesture
+        val audio = SoundEngine(null)
+        assertTrue(!audio.isMusicUnlockedByUser())
+        audio.startLobbyMusic(fromUserGesture = false)
+        assertTrue(!audio.isMusicUnlockedByUser())
+        audio.unlockMusicFromUserGesture()
+        assertTrue(audio.isMusicUnlockedByUser())
+        audio.dispose()
+    }

@@ -1,0 +1,6 @@
+{
+  "name": "ZIZWAR ARENA",
+  "description": "3D Battle Royale & Action game with 10 playable heroes, 4 island maps, enterable houses, drivable vehicles, and full Arabic RTL settings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
